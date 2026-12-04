@@ -1,7 +1,7 @@
 {
   "name": "server-explorer",
   "productName": "Server Explorer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Desktop app to explore your servers over SSH: files, installed apps, services, Docker, ports, processes and a terminal.",
   "main": "main.js",
   "private": true,

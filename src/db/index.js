@@ -7,8 +7,9 @@ const crypto = require('crypto');
 const elasticsearch = require('./elasticsearch');
 const mongodb = require('./mongodb');
 const mssql = require('./mssql');
+const redis = require('./redis');
 
-const ENGINES = { elasticsearch, mongodb, mssql };
+const ENGINES = { elasticsearch, mongodb, mssql, redis };
 // The address is seen from the server, so only loopback names and plain IPv4 are accepted.
 const HOST = /^(localhost|(\d{1,3}\.){3}\d{1,3})$/;
 

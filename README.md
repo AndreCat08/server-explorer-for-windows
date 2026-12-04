@@ -51,6 +51,7 @@ Browse databases on the server without opening a public port. The app connects t
 - **MongoDB**: databases, collections, documents with a JSON filter, fields sampled from the documents, indexes.
 - **SQL Server (MSSQL)**: databases, tables, rows and columns. You can also run a single `SELECT`; anything that writes is refused.
 - **Elasticsearch**: indices with their health, search, mappings.
+- **Redis** (also Valkey and KeyDB): databases, keys grouped by prefix (`user:*`), search with a key pattern, each key's type, time to live and a preview of its value, and a summary of the key types in a group. Only commands that read are ever sent.
 
 ### Notes
 

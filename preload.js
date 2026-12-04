@@ -76,7 +76,7 @@ contextBridge.exposeInMainWorld('api', {
   websites: (id) => call('inspect:websites', id),
   dnsCheck: (domain, serverHost) => call('dns:check', domain, serverHost),
 
-  // Read-only database explorer (Elasticsearch, MongoDB, SQL Server), reached through SSH
+  // Read-only database explorer (Elasticsearch, MongoDB, SQL Server, Redis), reached through SSH
   dbOpen: (id, config) => call('db:open', id, config),
   dbDatabases: (sessionId) => call('db:databases', sessionId),
   dbCollections: (sessionId, database) => call('db:collections', sessionId, database),

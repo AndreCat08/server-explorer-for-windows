@@ -697,6 +697,7 @@ const DB_ENGINES = {
   elasticsearch: { port: 9200, itemWord: 'index', itemsWord: 'indices', article: 'an', countWord: 'docs', pageSize: 20, runLabel: 'Search', schemaLabel: 'Mapping', queryHint: 'Search, e.g. level:error AND service:api', queryWithoutItem: false, health: true },
   mongodb: { port: 27017, itemWord: 'collection', itemsWord: 'collections', article: 'a', countWord: 'docs', pageSize: 20, runLabel: 'Find', schemaLabel: 'Fields', queryHint: 'Filter as JSON, e.g. {"status": "failed"}', queryWithoutItem: false },
   mssql: { port: 1433, itemWord: 'table', itemsWord: 'tables', article: 'a', countWord: 'rows', pageSize: 50, runLabel: 'Run', schemaLabel: 'Columns', queryHint: 'Browse the table, or type one SELECT to run (read-only)', queryWithoutItem: true },
+  redis: { port: 6379, itemWord: 'key group', itemsWord: 'key groups', article: 'a', countWord: 'keys', pageSize: 20, runLabel: 'Find', schemaLabel: 'Key types', queryHint: 'Browse a group, or type a key pattern, e.g. session:*', queryWithoutItem: true, hiddenLabel: 'Show empty databases' },
 };
 
 const NOTE_TABS = { container: 'docker', image: 'docker', compose: 'docker', website: 'websites', service: 'services' };
@@ -2543,6 +2544,7 @@ class ServerView {
     if (/(^|\/)elasticsearch(:|$)/.test(name)) return 'elasticsearch';
     if (/(^|\/)mongo(:|$)/.test(name)) return 'mongodb';
     if (/(^|\/)mssql\/server(:|$)/.test(name)) return 'mssql';
+    if (/(^|\/)(redis|redis-stack|redis-stack-server|valkey|keydb)(:|$)/.test(name)) return 'redis';
     return null;
   }
 
@@ -2603,8 +2605,17 @@ class ServerView {
       elasticsearch: { username: env.ELASTIC_PASSWORD ? 'elastic' : '', password: env.ELASTIC_PASSWORD || '' },
       mongodb: { username: env.MONGO_INITDB_ROOT_USERNAME || '', password: env.MONGO_INITDB_ROOT_PASSWORD || '', authSource: 'admin' },
       mssql: { username: 'sa', password: env.MSSQL_SA_PASSWORD || env.SA_PASSWORD || '' },
+      redis: { username: env.REDIS_USERNAME || '', password: env.REDIS_PASSWORD || this.redisRequirePass([...(x.Config?.Cmd || []), ...String(env.REDIS_ARGS || '').split(/\s+/)]) },
     }[engine];
     return { host, port: hostPort, ...login, source: login.password ? "the container's settings" : '' };
+  }
+
+  // The password from a `--requirepass` start-up argument. One still written as $VAR was never
+  // filled in by Docker, so it is not a password.
+  redisRequirePass(args) {
+    const i = args.indexOf('--requirepass');
+    const value = i >= 0 ? String(args[i + 1] || '').replace(/^(['"])(.*)\1$/, '$2') : '';
+    return value.startsWith('$') ? '' : value;
   }
 
   // A login written in the container's Info note. People keep that current, while the container's
@@ -2631,6 +2642,14 @@ class ServerView {
         m = s.match(/-U\s+['"]?([^\s'"]+)['"]?\s+-P\s+(?:'([^']*)'|"([^"]*)"|(\S+))/);
         return m ? { username: m[1], password: m[2] ?? m[3] ?? m[4] } : null;
       },
+      redis: (s) => {
+        const url = s.match(/rediss?:\/\/(?:([^:@/\s]*):)?([^@\s/]+)@/);
+        if (url) return { username: decodeURIComponent(url[1] || ''), password: decodeURIComponent(url[2]) };
+        const cli = s.match(/(?:-a|--pass)\s+(?:'([^']*)'|"([^"]*)"|(\S+))/);
+        if (cli) return { username: (s.match(/--user\s+['"]?([^\s'"]+)/) || [])[1] || '', password: cli[1] ?? cli[2] ?? cli[3] };
+        const conf = s.match(/requirepass\s+['"]?([^\s'"]+)/);
+        return conf ? { username: '', password: conf[1] } : null;
+      },
     }[engine];
     const managed = text.match(/^Explorer login: (.+)$/m);
     return (managed && parse(managed[1])) || parse(text);
@@ -2642,6 +2661,7 @@ class ServerView {
     const p = encodeURIComponent(password);
     if (engine === 'mongodb') return `mongodb://${u}:${p}@${target.host}:${target.port}/?authSource=${encodeURIComponent(target.authSource || 'admin')}`;
     if (engine === 'elasticsearch') return `http://${u}:${p}@${target.host}:${target.port}`;
+    if (engine === 'redis') return `redis://${u}:${p}@${target.host}:${target.port}`;
     const braced = (v) => (/[;{}]/.test(v) ? `{${v.replace(/\}/g, '}}')}}` : v);
     return `Server=${target.host},${target.port};User Id=${braced(username)};Password=${braced(password)};TrustServerCertificate=True`;
   }
@@ -2695,7 +2715,7 @@ class ServerView {
     const workspace = h(
       'div',
       { class: 'db-explorer', hidden: true },
-      h('div', { class: 'db-side' }, h('label', { class: 'checkbox' }, hiddenBox, 'Show system items'), dbSelect, itemList),
+      h('div', { class: 'db-side' }, h('label', { class: 'checkbox' }, hiddenBox, meta.hiddenLabel || 'Show system items'), dbSelect, itemList),
       h('div', { class: 'db-main' }, titleEl, h('div', { class: 'db-toolbar' }, query, runBtn, schemaBtn), results, pager)
     );
 
@@ -2707,7 +2727,12 @@ class ServerView {
     const health = { green: 'green', yellow: 'amber', red: 'red' };
     const drawDatabases = () => {
       const list = visible(s.databases);
-      dbSelect.replaceChildren(...list.map((d) => h('option', { value: d.name }, d.bytes ? `${d.name} (${fmtBytes(d.bytes)})` : d.name)));
+      dbSelect.replaceChildren(
+        ...list.map((d) => {
+          const extra = [d.count == null ? '' : `${d.count.toLocaleString()} ${meta.countWord}`, d.bytes ? fmtBytes(d.bytes) : ''].filter(Boolean).join(', ');
+          return h('option', { value: d.name }, extra ? `${d.name} (${extra})` : d.name);
+        })
+      );
       if (s.database && list.some((d) => d.name === s.database)) dbSelect.value = s.database;
     };
     const drawItems = () => {
@@ -2810,6 +2835,7 @@ class ServerView {
         else if (r.kind === 'rows') results.replaceChildren(gridEl(r));
         else results.replaceChildren(...r.rows.map(docEl));
         if (r.truncated) results.append(h('div', { class: 'help' }, `Showing the first ${r.rows.length} rows. Narrow the query to see the rest.`));
+        if (r.note) results.append(h('div', { class: 'help' }, r.note));
         if (r.paged && r.from >= r.maxFrom && end < r.total) {
           results.append(h('div', { class: 'help' }, 'Only the first 10,000 results can be paged through. Narrow the search to reach the rest.'));
         }
